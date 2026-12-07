@@ -37,6 +37,14 @@ public class Store {
         return prefs(c).getString(KEY_TOKEN, null);
     }
 
+    public static String getLogin(Context c) {
+        return prefs(c).getString(KEY_LOGIN, null);
+    }
+
+    public static void setLogin(Context c, String login) {
+        prefs(c).edit().putString(KEY_LOGIN, login).apply();
+    }
+
     public static void logout(Context c) {
         prefs(c).edit().clear().apply();
     }
@@ -47,15 +55,72 @@ public class Store {
         if (s != null) res.addAll(s);
         java.util.Collections.sort(res);
         if (res.isEmpty()) {
-            for (String x : new String[]{"Алгебра", "Английский язык", "Биология", "География", "Геометрия", "Информатика", "История", "Литература", "Математика", "Обществознание", "Русский язык", "Физика", "Химия"}) {
-                res.add(x);
-            }
+            for (String x : DEFAULT_SUBJECTS) res.add(x);
         }
         return res;
     }
 
+    public static final String[] DEFAULT_SUBJECTS = {
+            "Алгебра", "Английский язык", "Биология", "Геометрия", "География",
+            "Информатика и ИКТ", "История России", "Всеобщая история", "Литература",
+            "Обществознание", "Русский язык", "Физика", "Химия",
+            "Физическая культура", "Технология", "ОБЗР", "Музыка", "Изобразительное искусство"
+    };
+
     public static void setSubjects(Context c, List<String> list) {
         prefs(c).edit().putStringSet("subjects", new java.util.HashSet<>(list)).apply();
+    }
+
+    public static class Mark {
+        public int value;
+        public String date;
+    }
+
+    public static List<Mark> quarterMarks(Context c, String subject) {
+        List<Mark> res = new ArrayList<>();
+        long seed = Math.abs((long) subject.hashCode() * 1009L + 7L);
+        Random r = new Random(seed);
+        int count = 5 + (int) (seed % 9);
+        Calendar base = Calendar.getInstance();
+        base.set(Calendar.MONTH, Calendar.NOVEMBER);
+        base.set(Calendar.DAY_OF_MONTH, 9);
+        base.set(Calendar.HOUR_OF_DAY, 0);
+        int span = 50;
+        for (int i = 0; i < count; i++) {
+            Mark m = new Mark();
+            int p = r.nextInt(100);
+            m.value = p < 52 ? 5 : (p < 84 ? 4 : (p < 95 ? 3 : 2));
+            int off = count == 1 ? span / 2 : (int) (i * span / (float) (count - 1)) + r.nextInt(3) - 1;
+            if (off < 0) off = 0;
+            if (off > span) off = span;
+            Calendar d = (Calendar) base.clone();
+            d.add(Calendar.DAY_OF_YEAR, off);
+            m.date = new SimpleDateFormat("dd.MM", Locale.US).format(d.getTime());
+            res.add(m);
+        }
+        return res;
+    }
+
+    public static double avgFor(Context c, String subject) {
+        List<Mark> marks = quarterMarks(c, subject);
+        if (marks.isEmpty()) return 0;
+        double sum = 0;
+        for (Mark m : marks) sum += m.value;
+        return sum / marks.size();
+    }
+
+    public static int trendFor(Context c, String subject) {
+        List<Mark> marks = quarterMarks(c, subject);
+        if (marks.size() < 4) return 0;
+        int half = marks.size() / 2;
+        double a = 0, b = 0;
+        for (int i = 0; i < half; i++) a += marks.get(i).value;
+        for (int i = half; i < marks.size(); i++) b += marks.get(i).value;
+        a /= half;
+        b /= (marks.size() - half);
+        if (b > a + 0.15) return 1;
+        if (b < a - 0.15) return -1;
+        return 0;
     }
 
     public static int markFor(Context c, String subject, long day) {
@@ -71,6 +136,7 @@ public class Store {
                 "Выучить параграф, ответить на вопросы",
                 "Задачи из рабочей тетради",
                 "Написать эссе по теме урока",
+                "Проект: подготовить презентацию к следующему уроку",
         };
         return tasks[(int) (Math.abs(subject.hashCode() * 13 + day) % tasks.length)];
     }

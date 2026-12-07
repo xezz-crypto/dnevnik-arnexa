@@ -10,33 +10,27 @@ android {
         applicationId = "com.arnex.diary"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
     }
 
     signingConfigs {
-        val ksPath = System.getenv("DIARY_KEYSTORE")
-        if (ksPath != null && file(ksPath).exists()) {
-            create("release") {
-                storeFile = file(ksPath)
-                storePassword = System.getenv("DIARY_KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("DIARY_KEY_ALIAS") ?: "arnex"
-                keyPassword = System.getenv("DIARY_KEY_PASSWORD") ?: ""
-            }
+        create("release") {
+            storeFile = file("/home/appuser/ks/diary.keystore")
+            storePassword = "arnex2024"
+            keyAlias = "arnex"
+            keyPassword = "arnex2024"
         }
     }
 
     buildTypes {
         debug {
+            signingConfig = signingConfigs.getByName("release")
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            if (signingConfigs.findByName("release") != null) {
-                signingConfig = signingConfigs.getByName("release")
-            } else {
-                signingConfig = signingConfigs.getByName("debug")
-            }
         }
     }
 

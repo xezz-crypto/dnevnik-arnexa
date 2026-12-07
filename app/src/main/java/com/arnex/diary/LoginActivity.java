@@ -8,150 +8,189 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 public class LoginActivity extends Activity {
 
-    private EditText login;
-    private EditText password;
+    private static final int GREEN = 0xFFC6FF6F;
+    private static final int CARD = 0xFF15181D;
+    private EditText loginField;
+    private EditText passField;
+    private TextView loginBtn;
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.BLACK);
-        getWindow().setNavigationBarColor(Color.BLACK);
+        if (Store.getToken(this) != null || Store.isDemo(this)) {
+            startActivity(new Intent(this, MainActivity.class));
+            finish();
+            return;
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
-        root.setPadding(dp(28), dp(80), dp(28), dp(28));
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(28), dp(48), dp(28), dp(28));
+
+        TextView logo = new TextView(this);
+        logo.setText("💧");
+        logo.setTextSize(44);
+        logo.setGravity(Gravity.CENTER);
+        root.addView(logo, lp(-2, -2, 0, 0, 0, 0));
 
         TextView title = new TextView(this);
         title.setText("Дневник ArneX'a");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(30);
+        title.setTextSize(26);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        root.addView(title, lp(-2, -2, 0, 18, 0, 0));
 
         TextView sub = new TextView(this);
         sub.setText("Вход через Госуслуги");
-        sub.setTextColor(0xFF9E9E9E);
-        sub.setTextSize(15);
-        sub.setPadding(0, dp(8), 0, dp(32));
-        root.addView(sub);
+        sub.setTextColor(0x8CFFFFFF);
+        sub.setTextSize(14);
+        root.addView(sub, lp(-2, -2, 0, 26, 0, 0));
 
-        login = field(root, "Логин Госуслуг");
-        password = field(root, "Пароль");
-        password.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+        loginField = field("Логин или e-mail");
+        root.addView(loginField, lp(-1, dp(52), 0, 14, 0, 0));
+        passField = field("Пароль");
+        passField.setTransformationMethod(new android.text.method.PasswordTransformationMethod());
+        root.addView(passField, lp(-1, dp(52), 0, 12, 0, 0));
 
-        Button btn = new Button(this);
-        btn.setText("Войти");
-        btn.setTextColor(Color.BLACK);
-        btn.setTextSize(16);
-        btn.setTypeface(Typeface.DEFAULT_BOLD);
-        btn.setBackground(round(0xFFFFFFFF, dp(28)));
-        btn.setElevation(0);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
-        bp.topMargin = dp(24);
-        btn.setLayoutParams(bp);
-        root.addView(btn);
+        loginBtn = button("ВОЙТИ", true);
+        loginBtn.setOnClickListener(v -> doLogin());
+        root.addView(loginBtn, lp(-1, dp(56), 0, 22, 0, 0));
 
-        Button demo = new Button(this);
-        demo.setText("Демо-режим");
-        demo.setTextColor(Color.WHITE);
-        demo.setTextSize(15);
-        demo.setAllCaps(false);
-        demo.setBackground(round(0xFF1A1A1A, dp(28)));
-        demo.setElevation(0);
-        LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
-        dp2.topMargin = dp(12);
-        demo.setLayoutParams(dp2);
-        root.addView(demo);
+        TextView esiaBtn = button("ВОЙТИ ЧЕРЕЗ ГOСУСЛУГИ", false);
+        esiaBtn.setOnClickListener(v ->
+                startActivity(new Intent(this, EsiaLoginActivity.class)));
+        root.addView(esiaBtn, lp(-1, dp(56), 0, 12, 0, 0));
 
-        TextView note = new TextView(this);
-        note.setText("Данные хранятся только на устройстве. Если API Госуслуг недоступно, включится демо-режим с тестовыми данными.");
-        note.setTextColor(0xFF666666);
-        note.setTextSize(12);
-        note.setPadding(0, dp(28), 0, 0);
-        root.addView(note);
+        TextView demoBtn = button("ДЕМО-РЕЖИМ", false);
+        demoBtn.setOnClickListener(v -> enterDemo());
+        root.addView(demoBtn, lp(-1, dp(56), 0, 12, 0, 0));
+
+        TextView hint = new TextView(this);
+        hint.setText("Прямой вход в API ЭЖД работает не во всех регионах.\nЕсли не получится — используй демо-режим.");
+        hint.setTextColor(0x59FFFFFF);
+        hint.setTextSize(12);
+        hint.setGravity(Gravity.CENTER);
+        root.addView(hint, lp(-2, -2, 0, 24, 0, 0));
 
         setContentView(root);
 
-        btn.setOnClickListener(v -> tryLogin(false));
-        demo.setOnClickListener(v -> enterDemo());
+        if (getIntent().getBooleanExtra("esia_failed", false)) {
+            Toast.makeText(this, "Вход через Госуслуги недоступен: нужен зарегистрированный client_id", Toast.LENGTH_LONG).show();
+        }
     }
 
-    private void tryLogin(boolean force) {
-        String l = login.getText().toString().trim();
-        String p = password.getText().toString();
-        if (l.isEmpty() || p.isEmpty()) {
-            Toast.makeText(this, "Введите логин и пароль", Toast.LENGTH_SHORT).show();
+    private LinearLayout.LayoutParams lp(int w, int h, int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+        p.setMargins(dp(l), dp(t), dp(r), dp(b));
+        return p;
+    }
+
+    private EditText field(String hint) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setTextColor(Color.WHITE);
+        e.setHintTextColor(0x59FFFFFF);
+        e.setTextSize(15);
+        e.setPadding(dp(18), 0, dp(18), 0);
+        e.setBackground(round(0xFF101318, 0xFF2A2F38, dp(18), dp(1)));
+        return e;
+    }
+
+    private TextView button(String text, boolean primary) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setGravity(Gravity.CENTER);
+        t.setTextSize(14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.08f);
+        if (primary) {
+            t.setTextColor(Color.BLACK);
+            t.setBackground(round(GREEN, GREEN, dp(20), 0));
+        } else {
+            t.setTextColor(Color.WHITE);
+            t.setBackground(round(0x14FFFFFF, 0x40FFFFFF, dp(20), dp(1)));
+        }
+        return t;
+    }
+
+    private GradientDrawable round(int fill, int stroke, float radius, float strokeW) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.RECTANGLE);
+        g.setCornerRadius(radius);
+        g.setColor(fill);
+        if (strokeW > 0) {
+            g.setStroke((int) strokeW, stroke);
+        }
+        return g;
+    }
+
+    private void doLogin() {
+        String login = loginField.getText().toString().trim();
+        String pass = passField.getText().toString();
+        if (login.isEmpty() || pass.isEmpty()) {
+            Toast.makeText(this, "Заполни логин и пароль", Toast.LENGTH_SHORT).show();
             return;
         }
-        MesApi.login(l, p, new MesApi.Callback() {
+        setBusy(true);
+        MesApi.login(login, pass, new MesApi.Callback() {
             @Override
             public void onSuccess(org.json.JSONObject json) {
+                String token = json.optString("access_token", json.optString("token", ""));
                 runOnUiThread(() -> {
-                    String token = json.optString("access_token", json.optString("token", "demo-token"));
-                    Store.setToken(LoginActivity.this, token, l);
+                    setBusy(false);
+                    if (token.isEmpty()) {
+                        fail("Сервер не вернул токен");
+                        return;
+                    }
+                    Store.setToken(LoginActivity.this, token, login);
                     Store.setDemo(LoginActivity.this, false);
-                    startActivity(new Intent(LoginActivity.this, MainActivity.class));
-                    finish();
+                    go();
                 });
             }
 
             @Override
             public void onError(String message) {
                 runOnUiThread(() -> {
-                    Store.setToken(LoginActivity.this, "demo-token", l);
-                    Store.setDemo(LoginActivity.this, true);
-                    Toast.makeText(LoginActivity.this,
-                            "Сервис недоступен, включён демо-режим", Toast.LENGTH_LONG).show();
-                    startActivity(new Intent(LoginActivity.this, MainActivity.class));
-                    finish();
+                    setBusy(false);
+                    fail(message);
                 });
             }
         });
     }
 
+    private void setBusy(boolean busy) {
+        loginBtn.setEnabled(!busy);
+        loginBtn.setText(busy ? "ВХОД…" : "ВОЙТИ");
+    }
+
+    private void fail(String message) {
+        Toast.makeText(this, "Не удалось войти: " + message + "\nОткрываю демо-режим", Toast.LENGTH_LONG).show();
+        enterDemo();
+    }
+
     private void enterDemo() {
-        Store.setToken(this, "demo-token", "demo");
         Store.setDemo(this, true);
+        Store.setLogin(this, "Демо-ученик");
+        go();
+    }
+
+    private void go() {
         startActivity(new Intent(this, MainActivity.class));
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         finish();
-    }
-
-    private EditText field(LinearLayout root, String hint) {
-        EditText et = new EditText(this);
-        et.setHint(hint);
-        et.setHintTextColor(0xFF666666);
-        et.setTextColor(Color.WHITE);
-        et.setTextSize(16);
-        et.setBackground(round(0xFF141414, dp(16)));
-        et.setPadding(dp(20), dp(16), dp(20), dp(16));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(12);
-        et.setLayoutParams(lp);
-        root.addView(et);
-        return et;
-    }
-
-    private GradientDrawable round(int color, float radius) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(radius);
-        return d;
-    }
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }

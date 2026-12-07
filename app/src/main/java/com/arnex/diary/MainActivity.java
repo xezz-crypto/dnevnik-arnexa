@@ -1,482 +1,615 @@
 package com.arnex.diary;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final int[] DOW_LETTER = {0, 6, 0, 1, 2, 3, 4, 5};
+    private static final int GREEN = 0xFFC6FF6F;
+    private static final int GREEN_DIM = 0xFF9FE83F;
+    private static final int RED = 0xFFFF7A6F;
+    private static final int ORANGE = 0xFFFFB36F;
+    private static final int TEXT = 0xFFFFFFFF;
+    private static final int TEXT_DIM = 0x8CFFFFFF;
+    private static final int TEXT_FAINT = 0x59FFFFFF;
+    private static final int CARD = 0xFF14171C;
+    private static final int CARD_STROKE = 0x1FFFFFFF;
 
-    private LinearLayout page;
-    private ScrollView scroller;
-    private LinearLayout[] navBtns = new LinearLayout[4];
-    private String[] navNames = {"НЕДЕЛЯ", "ОЦЕНКИ", "ДОМАШКА", "НАСТРОЙКИ"};
-    private int current = 0;
-    private LinearLayout clock;
+    private static final String[] TABS = {"НЕДЕЛЯ", "ОЦЕНКИ", "ДОМАШКА", "НАСТРОЙКИ"};
+
+    private FrameLayout pageHost;
+    private final TextView[] tabViews = new TextView[TABS.length];
+    private ScrollView[] pages = new ScrollView[TABS.length];
+    private int current = -1;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private TextView digitalClock;
+    private int expandedIndex = -1;
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.BLACK);
-        getWindow().setNavigationBarColor(Color.BLACK);
+        if (Store.getToken(this) == null && !Store.isDemo(this)) {
+            startActivity(new android.content.Intent(this, LoginActivity.class));
+            finish();
+            return;
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
 
-        scroller = new ScrollView(this);
-        scroller.setFillViewport(true);
-        scroller.setBackgroundColor(Color.BLACK);
-        page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        scroller.addView(page, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroller, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        pageHost = new FrameLayout(this);
+        root.addView(pageHost, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        root.addView(navbar());
+        root.addView(buildBottomNav(), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (int) (dp(66) + dp(22))));
+
         setContentView(root);
-
-        showPage(0);
+        switchTab(0);
+        tick();
     }
 
-    private View navbar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(0xFF0D0D0D);
-        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
-        for (int i = 0; i < 4; i++) {
+    private void tick() {
+        if (digitalClock != null) {
+            Calendar c = Calendar.getInstance();
+            digitalClock.setText(String.format(Locale.US, "%02d:%02d",
+                    c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)));
+        }
+        handler.postDelayed(this::tick, 1000);
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    private LinearLayout buildBottomNav() {
+        LinearLayout panelWrap = new LinearLayout(this);
+        panelWrap.setOrientation(LinearLayout.VERTICAL);
+        panelWrap.setPadding(dp(12), dp(8), dp(12), dp(14));
+
+        GradientDrawable glow = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0x26C6FF6F, 0x00000000});
+        panelWrap.setBackground(glow);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.HORIZONTAL);
+        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0x2EFFFFFF, 0x14FFFFFF, 0x0DFFFFFF});
+        glass.setCornerRadius(dp(26));
+        glass.setStroke(dp(1), 0x46FFFFFF);
+        panel.setBackground(glass);
+        panel.setPadding(dp(6), dp(6), dp(6), dp(6));
+
+        for (int i = 0; i < TABS.length; i++) {
             final int idx = i;
-            LinearLayout b = new LinearLayout(this);
-            b.setOrientation(LinearLayout.VERTICAL);
-            b.setGravity(Gravity.CENTER);
-            b.setBackground(round(0x00000000, dp(24)));
             TextView t = new TextView(this);
-            t.setText(navNames[i]);
-            t.setTextSize(11);
-            t.setLetterSpacing(0.08f);
-            t.setGravity(Gravity.CENTER);
+            t.setText(TABS[i]);
+            t.setTextSize(13);
             t.setTypeface(Typeface.DEFAULT_BOLD);
-            b.addView(t, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(dp(4), 0, dp(4), 0);
-            b.setLayoutParams(lp);
-            b.setOnClickListener(v -> showPage(idx));
-            bar.addView(b);
-            navBtns[i] = b;
+            t.setLetterSpacing(0.06f);
+            t.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, (int) dp(54), 1f);
+            p.setMargins(dp(3), 0, dp(3), 0);
+            panel.addView(t, p);
+            t.setOnClickListener(v -> switchTab(idx));
+            tabViews[i] = t;
         }
-        return bar;
+        panelWrap.addView(panel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return panelWrap;
     }
 
-    private void showPage(int idx) {
-        current = idx;
-        page.removeAllViews();
-        page.setPadding(dp(20), dp(12), dp(20), dp(20));
-        switch (idx) {
-            case 0: buildHome(); break;
-            case 1: buildMarks(); break;
-            case 2: buildHomework(); break;
-            default: buildSettings(); break;
-        }
-        for (int i = 0; i < 4; i++) {
-            boolean on = i == idx;
-            TextView t = (TextView) navBtns[i].getChildAt(0);
-            t.setTextColor(on ? Color.WHITE : 0xFF666666);
-            if (on) {
-                navBtns[i].setBackground(round(0xFF1C1C1C, dp(24)));
+    private void restyleTabs() {
+        for (int i = 0; i < tabViews.length; i++) {
+            TextView t = tabViews[i];
+            if (i == current) {
+                t.setTextColor(Color.BLACK);
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{GREEN, GREEN_DIM});
+                g.setCornerRadius(dp(20));
+                t.setBackground(g);
             } else {
-                navBtns[i].setBackground(round(0x00000000, dp(24)));
+                t.setTextColor(0xB3FFFFFF);
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{0x24FFFFFF, 0x0FFFFFFF});
+                g.setCornerRadius(dp(20));
+                g.setStroke(dp(1), 0x33FFFFFF);
+                t.setBackground(g);
             }
+            t.setPressed(false);
         }
     }
 
-    private LinearLayout clockHeader(long day) {
-        List<MesApi.Lesson> lessons = Store.dayLessons(this, day);
-        Calendar now = Calendar.getInstance();
-        String status = Store.statusFor(lessons,
-                now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE));
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setBackground(round(0xFF101010, dp(28)));
-        card.setPadding(dp(20), dp(24), dp(20), dp(24));
-
-        java.util.Calendar cal = java.util.Calendar.getInstance();
-        cal.setTimeInMillis(day * 1000L);
-        String[] MONTHS = {"ЯНВАРЯ", "ФЕВРАЛЯ", "МАРТА", "АПРЕЛЯ", "МАЯ", "ИЮНЯ", "ИЮЛЯ", "АВГУСТА", "СЕНТЯБРЯ", "ОКТЯБРЯ", "НОЯБРЯ", "ДЕКАБРЯ"};
-        String[] DOWS = {"ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"};
-        int dow = Store.dowOf(day);
-
-        TextView date = new TextView(this);
-        String weekNum = String.format(java.util.Locale.US, "%02d",
-                cal.get(java.util.Calendar.WEEK_OF_YEAR));
-        date.setText(DOWS[dow - 1] + ", " + cal.get(Calendar.DAY_OF_MONTH) + " " + MONTHS[cal.get(Calendar.MONTH)]
-                + "   •   НЕДЕЛЯ " + weekNum);
-        date.setTextColor(0xFF888888);
-        date.setTextSize(12);
-        date.setLetterSpacing(0.1f);
-        card.addView(date, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        clock = new LinearLayout(this);
-        clock.setOrientation(LinearLayout.HORIZONTAL);
-        clock.setGravity(Gravity.CENTER);
-        clock.setPadding(0, dp(8), 0, dp(8));
-        TextView clockText = new TextView(this);
-        clockText.setText(String.format(java.util.Locale.US, "%02d:%02d",
-                now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE)));
-        clockText.setTextColor(Color.WHITE);
-        clockText.setTextSize(52);
-        clockText.setTypeface(android.graphics.Typeface.MONOSPACE, Typeface.BOLD);
-        clock.addView(clockText);
-        card.addView(clock, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        TextView st = new TextView(this);
-        st.setText("СЕЙЧАС " + status.toUpperCase());
-        st.setTextColor(0xFFAAAAAA);
-        st.setTextSize(12);
-        st.setLetterSpacing(0.08f);
-        card.addView(st, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return card;
+    private void switchTab(int idx) {
+        if (idx == current) return;
+        int prev = current;
+        current = idx;
+        restyleTabs();
+        final ScrollView oldPage = prev >= 0 ? pages[prev] : null;
+        pages[idx] = buildPage(idx);
+        pageHost.addView(pages[idx], new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        View newPage = pages[idx];
+        newPage.setAlpha(0f);
+        newPage.setTranslationX(idx > prev ? dp(24) : -dp(24));
+        if (oldPage != null) {
+            oldPage.animate().alpha(0f).translationX(idx > prev ? -dp(18) : dp(18)).setDuration(170)
+                    .withEndAction(() -> pageHost.removeView(oldPage));
+        }
+        newPage.animate().alpha(1f).translationX(0f).setDuration(220)
+                .setInterpolator(new DecelerateInterpolator());
     }
 
-    private View assistant() {
-        LinearLayout a = new LinearLayout(this);
-        a.setOrientation(LinearLayout.HORIZONTAL);
-        a.setGravity(Gravity.CENTER_VERTICAL);
-        a.setBackground(round(0xFF161616, dp(28)));
-        a.setPadding(dp(20), dp(14), dp(20), dp(14));
-        LinearLayout txt = new LinearLayout(this);
-        txt.setOrientation(LinearLayout.VERTICAL);
-        TextView t1 = new TextView(this);
-        t1.setText("Ассистент");
-        t1.setTextColor(Color.WHITE);
-        t1.setTextSize(16);
-        t1.setTypeface(Typeface.DEFAULT_BOLD);
-        txt.addView(t1);
-        TextView t2 = new TextView(this);
-        t2.setText("спроси или поручь что угодно");
-        t2.setTextColor(0xFF777777);
-        t2.setTextSize(12);
-        txt.addView(t2);
-        a.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView arrow = new TextView(this);
-        arrow.setText("↑");
-        arrow.setTextColor(0xFF555555);
-        arrow.setTextSize(20);
-        a.addView(arrow);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(12);
-        a.setLayoutParams(lp);
-        return a;
+    private ScrollView buildPage(int idx) {
+        switch (idx) {
+            case 0: return buildWeek();
+            case 1: return buildGrades();
+            case 2: return buildHomework();
+            default: return buildSettings();
+        }
     }
 
-    private void buildHome() {
-        long today = System.currentTimeMillis() / 1000L;
-        page.addView(clockHeader(today));
+    private ScrollView scroll(LinearLayout content) {
+        ScrollView sc = new ScrollView(this);
+        sc.setFillViewport(true);
+        sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sc.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        sc.setBackgroundColor(Color.BLACK);
+        return sc;
+    }
 
-        LinearLayout capsRow = new LinearLayout(this);
-        capsRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout capCard = statCard("КАПЛИ", String.valueOf(Store.streakOf(this)), "подряд с дз");
-        capCard.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        capsRow.addView(capCard);
-        LinearLayout capCard2 = statCard("УРОКОВ", String.valueOf(Store.dayLessons(this, today).size()), "сегодня");
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp2.setMargins(dp(10), 0, 0, 0);
-        capCard2.setLayoutParams(lp2);
-        capsRow.addView(capsRow.getChildCount() == 0 ? capCard2 : capCard2);
-        page.addView(capsRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        ((LinearLayout.LayoutParams) capsRow.getLayoutParams()).topMargin = dp(12);
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(20), dp(24), dp(20), dp(24));
+        return l;
+    }
 
-        TextView hwTitle = new TextView(this);
-        hwTitle.setText("ДОМАШКА НА ЗАВТРА");
-        hwTitle.setTextColor(0xFF888888);
-        hwTitle.setTextSize(12);
-        hwTitle.setLetterSpacing(0.1f);
-        hwTitle.setPadding(0, dp(20), 0, dp(10));
-        page.addView(hwTitle);
+    private GradientDrawable cardBg(int fill) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{fill, 0xFF101318});
+        g.setCornerRadius(dp(22));
+        g.setStroke(dp(1), CARD_STROKE);
+        return g;
+    }
 
-        long tomorrow = today + 86400;
-        List<MesApi.Lesson> tomorrowLessons = Store.dayLessons(this, tomorrow);
-        if (tomorrowLessons.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText("ДЗ на завтра нет — отдыхай 🎉");
-            empty.setTextColor(0xFF666666);
-            empty.setTextSize(14);
-            empty.setPadding(dp(4), dp(8), 0, 0);
-            page.addView(empty);
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(cardBg(CARD));
+        c.setPadding(dp(18), dp(16), dp(18), dp(16));
+        pressAnim(c);
+        return c;
+    }
+
+    private void pressAnim(View v) {
+        v.setOnTouchListener((view, ev) -> {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    view.animate().scaleX(0.975f).scaleY(0.975f).setDuration(90).start();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(140)
+                            .setInterpolator(new DecelerateInterpolator()).start();
+                    break;
+            }
+            return false;
+        });
+    }
+
+    private void add(LinearLayout parent, View v, int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.setMargins(dp(l), dp(t), dp(r), dp(b));
+        parent.addView(v, p);
+    }
+
+    private TextView text(String s, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private TextView label(String s) {
+        TextView t = text(s, 11, TEXT_FAINT, true);
+        t.setLetterSpacing(0.14f);
+        return t;
+    }
+
+    private String dateLine() {
+        Calendar c = Calendar.getInstance();
+        String[] months = {"ЯНВАРЯ", "ФЕВРАЛЯ", "МАРТА", "АПРЕЛЯ", "МАЯ", "ИЮНЯ", "ИЮЛЯ",
+                "АВГУСТА", "СЕНТЯБРЯ", "ОКТЯБРЯ", "НОЯБРЯ", "ДЕКАБРЯ"};
+        String[] dows = {"ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"};
+        int week = c.get(Calendar.WEEK_OF_YEAR);
+        return String.format(Locale.US, "%s, %d %s • НЕДЕЛЯ %d",
+                dows[(c.get(Calendar.DAY_OF_WEEK) + 5) % 7],
+                c.get(Calendar.DAY_OF_MONTH), months[c.get(Calendar.MONTH)], week);
+    }
+
+    private View gradeCircle(int value) {
+        TextView t = text(String.valueOf(value), 14, Color.BLACK, true);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(colorFor(value));
+        t.setBackground(g);
+        return t;
+    }
+
+    private int colorFor(int v) {
+        switch (v) {
+            case 5: return GREEN;
+            case 4: return 0xFFB5E86F;
+            case 3: return ORANGE;
+            default: return RED;
+        }
+    }
+
+    private View avgBadge(double avg) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setGravity(Gravity.CENTER_VERTICAL);
+        int trend = trendArrow(avg);
+        String arrow = trend > 0 ? "▲" : (trend < 0 ? "▼" : "—");
+        TextView a = text(arrow, 12, trend > 0 ? GREEN : (trend < 0 ? RED : TEXT_DIM), true);
+        TextView v = text(String.format(Locale.US, "%.2f", avg), 15, Color.WHITE, true);
+        wrap.addView(a);
+        wrap.addView(v, margin(dp(4), 0, 0, 0));
+        return wrap;
+    }
+
+    private LinearLayout.LayoutParams margin(int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.setMargins(dp(l), dp(t), dp(r), dp(b));
+        return p;
+    }
+
+    private int trendArrow(double avg) {
+        if (avg >= 4.5) return 1;
+        if (avg >= 3.5) return 0;
+        return -1;
+    }
+
+    private ScrollView buildWeek() {
+        LinearLayout content = column();
+
+        add(content, label(dateLine()), 2, 0, 0, 10);
+
+        ClockView clock = new ClockView(this);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams((int) dp(240), (int) dp(240));
+        cp.gravity = Gravity.CENTER_HORIZONTAL;
+        content.addView(clock, cp);
+
+        digitalClock = text("--:--", 42, TEXT, true);
+        digitalClock.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        digitalClock.setGravity(Gravity.CENTER);
+        digitalClock.setLetterSpacing(0.06f);
+        add(content, digitalClock, 0, 10, 0, 4);
+
+        List<MesApi.Lesson> today = Store.dayLessons(this, todayDay());
+        Calendar c = Calendar.getInstance();
+        final TextView status = text(Store.statusFor(today, c.get(Calendar.HOUR_OF_DAY),
+                c.get(Calendar.MINUTE)), 13, GREEN, false);
+        status.setGravity(Gravity.CENTER);
+        add(content, status, 0, 0, 0, 18);
+
+        LinearLayout streak = card();
+        streak.setOrientation(LinearLayout.HORIZONTAL);
+        streak.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout streakLeft = new LinearLayout(this);
+        streakLeft.setOrientation(LinearLayout.VERTICAL);
+        streakLeft.addView(label("КАПЛИ • СЕРИЯ"));
+        TextView drops = text(Store.streakOf(this) + " 💧", 30, TEXT, true);
+        streakLeft.addView(drops, margin(0, dp(4), 0, 0));
+        streak.addView(streakLeft);
+        View spacer = new View(this);
+        streak.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView dropIcon = text("💧", 34, TEXT, false);
+        streak.addView(dropIcon);
+        add(content, streak, 0, 0, 0, 14);
+
+        add(content, label("ДОМАШКА НА ЗАВТРА"), 2, 8, 0, 10);
+        List<MesApi.Lesson> tomorrow = Store.dayLessons(this, todayDay() + 86400);
+        if (tomorrow.isEmpty()) {
+            TextView none = text("Заданий нет — отдыхай 💧", 14, TEXT_DIM, false);
+            add(content, none, 4, 2, 0, 8);
         } else {
-            for (MesApi.Lesson l : tomorrowLessons) {
-                page.addView(homeworkCard(l, 1));
+            for (MesApi.Lesson l : tomorrow) {
+                add(content, hwRow(l), 0, 0, 0, 8);
             }
+        }
+
+        add(content, label("СЕГОДНЯ"), 2, 12, 0, 10);
+        for (MesApi.Lesson l : today) {
+            add(content, lessonRow(l), 0, 0, 0, 8);
+        }
+        if (today.isEmpty()) {
+            add(content, text("Уроков сегодня нет", 14, TEXT_DIM, false), 4, 2, 0, 8);
+        }
+        return scroll(content);
+    }
+
+    private LinearLayout hwRow(MesApi.Lesson l) {
+        LinearLayout c = card();
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        TextView subj = text(l.subject, 15, TEXT, true);
+        left.addView(subj);
+        TextView hw = text(l.homework, 12, TEXT_DIM, false);
+        hw.setMaxLines(2);
+        left.addView(hw, margin(0, dp(3), 0, 0));
+        c.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView due = text("завтра", 11, GREEN, true);
+        c.addView(due);
+        return c;
+    }
+
+    private LinearLayout lessonRow(MesApi.Lesson l) {
+        LinearLayout c = card();
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.addView(text(l.subject, 14, TEXT, true));
+        left.addView(text(l.startTime + " – " + l.endTime + " • каб. " + l.room,
+                11, TEXT_FAINT, false), margin(0, dp(3), 0, 0));
+        c.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (!l.mark.isEmpty()) {
+            c.addView(gradeCircle(Integer.parseInt(l.mark)),
+                    new LinearLayout.LayoutParams((int) dp(30), (int) dp(30)));
+        }
+        return c;
+    }
+
+    private ScrollView buildGrades() {
+        expandedIndex = -1;
+        LinearLayout content = column();
+
+        add(content, label("ОЦЕНКИ"), 2, 0, 0, 6);
+        add(content, text("2 четверть", 26, TEXT, true), 2, 0, 0, 2);
+        add(content, text("9 ноября – 30 декабря", 12, TEXT_FAINT, false), 2, 0, 0, 18);
+
+        List<String> subjects = Store.subjects(this);
+        for (int i = 0; i < subjects.size(); i++) {
+            add(content, subjectCard(subjects.get(i), i), 0, 0, 0, 10);
+        }
+        return scroll(content);
+    }
+
+    private LinearLayout subjectCard(final String subject, final int index) {
+        final LinearLayout card = card();
+        final double avg = Store.avgFor(this, subject);
+        final List<Store.Mark> marks = Store.quarterMarks(this, subject);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        TextView name = text(subject, 15, TEXT, true);
+        left.addView(name);
+        left.addView(text(marks.isEmpty() ? "нет оценок"
+                        : ("2 четверть • " + marks.size() + " оценок"),
+                11, marks.isEmpty() ? TEXT_FAINT : TEXT_FAINT, false), margin(0, dp(3), 0, 0));
+        head.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(avgBadge(avg));
+
+        final LinearLayout detail = new LinearLayout(this);
+        detail.setOrientation(LinearLayout.VERTICAL);
+        detail.setVisibility(View.GONE);
+        detail.setPadding(0, dp(14), 0, 0);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (Store.Mark m : marks) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            View circle = gradeCircle(m.value);
+            int cd = (int) dp(34);
+            LinearLayout.LayoutParams cpl = new LinearLayout.LayoutParams(cd, cd);
+            cpl.setMargins(dp(3), 0, dp(3), 0);
+            cell.addView(circle, cpl);
+            cell.addView(text(m.date, 9, TEXT_FAINT, false), margin(0, dp(4), 0, 0));
+            row.addView(cell);
+        }
+        hs.addView(row);
+        detail.addView(hs);
+
+        card.addView(head);
+        card.addView(detail);
+        card.setOnClickListener(v -> toggleSubject(card, detail, index));
+        return card;
+    }
+
+    private void toggleSubject(final LinearLayout card, final LinearLayout detail, final int index) {
+        boolean show = detail.getVisibility() != View.VISIBLE;
+        if (show) {
+            expandedIndex = index;
+            detail.setVisibility(View.VISIBLE);
+            detail.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            final int target = detail.getMeasuredHeight();
+            ValueAnimator a = ValueAnimator.ofInt(0, target);
+            a.setDuration(260);
+            a.setInterpolator(new DecelerateInterpolator());
+            a.addUpdateListener(anim -> {
+                int val = (int) anim.getAnimatedValue();
+                LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) detail.getLayoutParams();
+                p.height = val;
+                detail.setLayoutParams(p);
+                detail.setAlpha(val / (float) target);
+            });
+            a.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) detail.getLayoutParams();
+                    p.height = LinearLayout.LayoutParams.WRAP_CONTENT;
+                    detail.setLayoutParams(p);
+                }
+            });
+            a.start();
+            card.animate().scaleY(1.012f).setDuration(260).setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> card.animate().scaleY(1f).setDuration(160).start()).start();
+        } else {
+            if (expandedIndex == index) expandedIndex = -1;
+            final int from = detail.getHeight();
+            ValueAnimator a = ValueAnimator.ofInt(from, 0);
+            a.setDuration(220);
+            a.setInterpolator(new DecelerateInterpolator());
+            a.addUpdateListener(anim -> {
+                int val = (int) anim.getAnimatedValue();
+                LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) detail.getLayoutParams();
+                p.height = val;
+                detail.setLayoutParams(p);
+                detail.setAlpha(val / (float) from);
+            });
+            a.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    detail.setVisibility(View.GONE);
+                    detail.setAlpha(1f);
+                }
+            });
+            a.start();
         }
     }
 
-    private LinearLayout statCard(String label, String value, String sub) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(0xFF101010, dp(28)));
-        card.setPadding(dp(20), dp(18), dp(20), dp(18));
-        TextView l = new TextView(this);
-        l.setText(label);
-        l.setTextColor(0xFF888888);
-        l.setTextSize(11);
-        l.setLetterSpacing(0.1f);
-        card.addView(l);
-        TextView v = new TextView(this);
-        v.setText(value);
-        v.setTextColor(Color.WHITE);
-        v.setTextSize(30);
-        v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setPadding(0, dp(6), 0, 0);
-        card.addView(v);
-        TextView s = new TextView(this);
-        s.setText(sub);
-        s.setTextColor(0xFF555555);
-        s.setTextSize(12);
-        card.addView(s);
-        return card;
+    private long todayDay() {
+        return Calendar.getInstance().getTimeInMillis() / 1000;
     }
 
-    private View homeworkCard(MesApi.Lesson l, int daysLeft) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(round(0xFF141414, dp(999)));
-        card.setPadding(dp(20), dp(14), dp(14), dp(14));
+    private ScrollView buildHomework() {
+        LinearLayout content = column();
+        add(content, label("ДОМАШКА"), 2, 0, 0, 6);
+        add(content, text("Задания на неделю", 26, TEXT, true), 2, 0, 0, 18);
 
-        TextView subj = new TextView(this);
-        subj.setText(shorten(l.subject));
-        subj.setTextColor(Color.WHITE);
-        subj.setTextSize(16);
-        subj.setTypeface(Typeface.DEFAULT_BOLD);
-        card.addView(subj, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView days = new TextView(this);
-        days.setText(daysLeft + " дн");
-        days.setTextColor(0xFF777777);
-        days.setTextSize(13);
-        card.addView(days);
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(8);
-        card.setLayoutParams(lp);
-        return card;
-    }
-
-    private String shorten(String s) {
-        if (s == null) return "";
-        s = s.trim();
-        if (s.length() <= 6) return s;
-        String[] words = s.split(" ");
-        String w = words[0];
-        if (w.length() > 6) w = w.substring(0, 6);
-        return w;
-    }
-
-    private void buildHomework() {
-        TextView title = new TextView(this);
-        title.setText("ДОМАШКА");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(26);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        page.addView(title);
-
-        long today = System.currentTimeMillis() / 1000L;
+        String[] days = {"ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"};
+        String[] months = {"янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"};
+        long base = todayDay();
+        int added = 0;
         for (int d = 0; d < 7; d++) {
-            long day = today + d * 86400L;
+            long day = base + d * 86400L;
             List<MesApi.Lesson> lessons = Store.dayLessons(this, day);
             if (lessons.isEmpty()) continue;
-            java.util.Calendar cal = java.util.Calendar.getInstance();
+            added++;
+            Calendar cal = Calendar.getInstance();
             cal.setTimeInMillis(day * 1000L);
-            String[] DOWS = {"ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"};
-            int dow = Store.dowOf(day);
-            TextView sub = new TextView(this);
-            sub.setText(DOWS[dow - 1] + ", " + cal.get(Calendar.DAY_OF_MONTH));
-            sub.setTextColor(0xFF888888);
-            sub.setTextSize(12);
-            sub.setLetterSpacing(0.1f);
-            sub.setPadding(0, dp(18), 0, dp(4));
-            page.addView(sub);
+            String head = d == 0 ? "СЕГОДНЯ" : (d == 1 ? "ЗАВТРА"
+                    : days[(cal.get(Calendar.DAY_OF_WEEK) + 5) % 7] + ", "
+                    + cal.get(Calendar.DAY_OF_MONTH) + " " + months[cal.get(Calendar.MONTH)]);
+            add(content, label(head), 2, d == 0 ? 0 : 14, 0, 10);
             for (MesApi.Lesson l : lessons) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.VERTICAL);
-                row.setBackground(round(0xFF141414, dp(20)));
-                row.setPadding(dp(18), dp(14), dp(18), dp(14));
-                TextView head = new TextView(this);
-                head.setText(l.subject + "   •   " + l.startTime);
-                head.setTextColor(Color.WHITE);
-                head.setTextSize(15);
-                head.setTypeface(Typeface.DEFAULT_BOLD);
-                row.addView(head);
-                TextView hw = new TextView(this);
-                hw.setText(l.homework);
-                hw.setTextColor(0xFF999999);
-                hw.setTextSize(13);
-                hw.setPadding(0, dp(4), 0, 0);
-                row.addView(hw);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(8);
-                row.setLayoutParams(lp);
-                page.addView(row);
+                add(content, hwCard(l), 0, 0, 0, 8);
             }
         }
-    }
-
-    private void buildMarks() {
-        TextView title = new TextView(this);
-        title.setText("ОЦЕНКИ");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(26);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        page.addView(title);
-
-        long today = System.currentTimeMillis() / 1000L;
-        for (String subject : Store.subjects(this)) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setBackground(round(0xFF141414, dp(20)));
-            row.setPadding(dp(18), dp(14), dp(18), dp(14));
-            TextView s = new TextView(this);
-            s.setText(subject);
-            s.setTextColor(Color.WHITE);
-            s.setTextSize(15);
-            s.setTypeface(Typeface.DEFAULT_BOLD);
-            row.addView(s);
-
-            LinearLayout marks = new LinearLayout(this);
-            marks.setOrientation(LinearLayout.HORIZONTAL);
-            int count = 0;
-            int sum = 0;
-            for (int d = 0; d < 60; d++) {
-                long day = today - d * 86400L;
-                if (!Store.hasLesson(this, subject, day)) continue;
-                int m = Store.markFor(this, subject, day);
-                if (m <= 0) continue;
-                count++;
-                sum += m;
-                TextView mv = new TextView(this);
-                mv.setText(String.valueOf(m));
-                mv.setTextSize(12);
-                mv.setTypeface(Typeface.DEFAULT_BOLD);
-                mv.setGravity(Gravity.CENTER);
-                int color = m >= 5 ? 0xFF4CAF50 : (m >= 4 ? 0xFF8BC34A : 0xFFFF7043);
-                GradientDrawable circle = new GradientDrawable();
-                circle.setShape(GradientDrawable.OVAL);
-                circle.setColor(color);
-                mv.setBackground(circle);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(24), dp(24));
-                lp.setMargins(dp(4), dp(6), 0, 0);
-                mv.setTextColor(Color.BLACK);
-                mv.setLayoutParams(lp);
-                marks.addView(mv);
-            }
-            row.addView(marks);
-            TextView avg = new TextView(this);
-            avg.setText(count == 0 ? "нет оценок" : "средний: " +
-                    String.format(java.util.Locale.US, "%.2f", (double) sum / count));
-            avg.setTextColor(0xFF777777);
-            avg.setTextSize(12);
-            avg.setPadding(0, dp(6), 0, 0);
-            row.addView(avg);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = dp(8);
-            row.setLayoutParams(lp);
-            page.addView(row);
+        if (added == 0) {
+            add(content, text("Заданий на неделю нет 💧", 14, TEXT_DIM, false), 4, 4, 0, 0);
         }
+        return scroll(content);
     }
 
-    private void buildSettings() {
-        TextView title = new TextView(this);
-        title.setText("НАСТРОЙКИ");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(26);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        page.addView(title);
+    private LinearLayout hwCard(MesApi.Lesson l) {
+        LinearLayout c = card();
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView subj = text(l.subject, 15, TEXT, true);
+        subj.setMaxLines(2);
+        head.addView(subj, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (!l.mark.isEmpty()) {
+            head.addView(gradeCircle(Integer.parseInt(l.mark)),
+                    new LinearLayout.LayoutParams((int) dp(28), (int) dp(28)));
+        }
+        c.addView(head);
+        TextView hw = text(l.homework, 13, TEXT_DIM, false);
+        c.addView(hw, margin(0, dp(8), 0, 0));
+        c.addView(text("Урок " + l.number + " • " + l.startTime, 11, TEXT_FAINT, false),
+                margin(0, dp(8), 0, 0));
+        return c;
+    }
 
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        info.setBackground(round(0xFF141414, dp(20)));
-        info.setPadding(dp(18), dp(14), dp(18), dp(14));
-        TextView l1 = new TextView(this);
-        l1.setText("Аккаунт");
-        l1.setTextColor(Color.WHITE);
-        l1.setTextSize(15);
-        l1.setTypeface(Typeface.DEFAULT_BOLD);
-        info.addView(l1);
-        TextView l2 = new TextView(this);
-        l2.setText(Store.isDemo(this) ? "Демо-режим (данные тестовые)" : "Госуслуги");
-        l2.setTextColor(0xFF777777);
-        l2.setTextSize(13);
-        l2.setPadding(0, dp(4), 0, 0);
-        info.addView(l2);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(12);
-        info.setLayoutParams(lp);
-        page.addView(info);
+    private ScrollView buildSettings() {
+        LinearLayout content = column();
+        add(content, label("НАСТРОЙКИ"), 2, 0, 0, 6);
+        add(content, text("Профиль", 26, TEXT, true), 2, 0, 0, 18);
 
-        Button out = new Button(this);
-        out.setText("Выйти");
-        out.setTextColor(Color.WHITE);
-        out.setAllCaps(false);
-        out.setTextSize(15);
-        out.setBackground(round(0xFF2A1214, dp(28)));
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-        olp.topMargin = dp(12);
-        out.setLayoutParams(olp);
-        page.addView(out);
-        out.setOnClickListener(v -> {
-            Store.logout(this);
+        LinearLayout prof = card();
+        TextView avatar = text("A", 22, Color.BLACK, true);
+        avatar.setGravity(Gravity.CENTER);
+        GradientDrawable av = new GradientDrawable();
+        av.setShape(GradientDrawable.OVAL);
+        av.setColor(GREEN);
+        avatar.setBackground(av);
+        prof.addView(avatar, new LinearLayout.LayoutParams((int) dp(56), (int) dp(56)));
+        prof.addView(text(Store.getLogin(this) != null ? Store.getLogin(this) : "Ученик",
+                17, TEXT, true), margin(0, dp(12), 0, 0));
+        prof.addView(text(Store.isDemo(this) ? "Демо-режим" : "Вход через Госуслуги",
+                12, Store.isDemo(this) ? ORANGE : GREEN, false), margin(0, dp(3), 0, 0));
+        add(content, prof, 0, 0, 0, 14);
+
+        LinearLayout info = card();
+        info.addView(label("О ПРИЛОЖЕНИИ"));
+        info.addView(text("Дневник ArneX'a 2.0", 14, TEXT, true), margin(0, dp(8), 0, 0));
+        info.addView(text("Оценки, домашка и расписание. Прямой вход в ЭЖД и через Госуслуги (ЕСИА). В демо-режиме данные генерируются локально.", 12, TEXT_DIM, false), margin(0, dp(6), 0, 0));
+        add(content, info, 0, 0, 0, 14);
+
+        LinearLayout exit = card();
+        exit.setOnClickListener(v -> {
+            Store.logout(MainActivity.this);
+            Toast.makeText(this, "Вышел из аккаунта", Toast.LENGTH_SHORT).show();
             startActivity(new android.content.Intent(this, LoginActivity.class));
             finish();
         });
+        TextView exitT = text("ВЫЙТИ ИЗ АККАУНТА", 14, RED, true);
+        exitT.setGravity(Gravity.CENTER);
+        exit.addView(exitT);
+        add(content, exit, 0, 0, 0, 8);
 
-        TextView ver = new TextView(this);
-        ver.setText("Дневник ArneX'a • v1.0");
-        ver.setTextColor(0xFF555555);
-        ver.setTextSize(12);
+        TextView ver = text("v2.0 • сделано для ArneX", 11, TEXT_FAINT, false);
         ver.setGravity(Gravity.CENTER);
-        ver.setPadding(0, dp(24), 0, 0);
-        page.addView(ver);
-    }
-
-    private GradientDrawable round(int color, float radius) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(radius);
-        return d;
-    }
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
+        add(content, ver, 0, 12, 0, 0);
+        return scroll(content);
     }
 }
