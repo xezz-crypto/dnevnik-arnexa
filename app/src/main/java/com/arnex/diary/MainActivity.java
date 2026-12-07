@@ -289,7 +289,8 @@ public class MainActivity extends Activity {
         int trend = trendArrow(avg);
         String arrow = trend > 0 ? "▲" : (trend < 0 ? "▼" : "—");
         TextView a = text(arrow, 12, trend > 0 ? GREEN : (trend < 0 ? RED : TEXT_DIM), true);
-        TextView v = text(String.format(Locale.US, "%.2f", avg), 15, Color.WHITE, true);
+        String avgStr = String.format(Locale.US, "%.2f", avg).replace('.', ',');
+        TextView v = text(avgStr, 15, Color.WHITE, true);
         wrap.addView(a);
         wrap.addView(v, margin(dp(4), 0, 0, 0));
         return wrap;
@@ -313,75 +314,100 @@ public class MainActivity extends Activity {
 
         add(content, label(dateLine()), 2, 0, 0, 10);
 
-        ClockView clock = new ClockView(this);
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams((int) dp(240), (int) dp(240));
-        cp.gravity = Gravity.CENTER_HORIZONTAL;
-        content.addView(clock, cp);
+        LinearLayout clockCard = card();
+        clockCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        clockCard.setPadding(dp(20), dp(26), dp(20), dp(26));
 
-        digitalClock = text("--:--", 42, TEXT, true);
+        digitalClock = text("00:00", 54, TEXT, true);
         digitalClock.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        digitalClock.setGravity(Gravity.CENTER);
-        digitalClock.setLetterSpacing(0.06f);
-        add(content, digitalClock, 0, 10, 0, 4);
+        digitalClock.setLetterSpacing(0.04f);
+        clockCard.addView(digitalClock, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        List<MesApi.Lesson> today = Store.dayLessons(this, todayDay());
         Calendar c = Calendar.getInstance();
-        final TextView status = text(Store.statusFor(today, c.get(Calendar.HOUR_OF_DAY),
-                c.get(Calendar.MINUTE)), 13, GREEN, false);
+        List<MesApi.Lesson> today = Store.dayLessons(this, todayDay());
+        TextView status = text("СЕЙЧАС " + Store.statusFor(today, c.get(Calendar.HOUR_OF_DAY),
+                c.get(Calendar.MINUTE)).toUpperCase(), 11, TEXT_DIM, true);
+        status.setLetterSpacing(0.12f);
         status.setGravity(Gravity.CENTER);
-        add(content, status, 0, 0, 0, 18);
+        clockCard.addView(status, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        ((LinearLayout.LayoutParams) status.getLayoutParams()).topMargin = dp(10);
+        add(content, clockCard, 0, 0, 0, 12);
 
-        LinearLayout streak = card();
-        streak.setOrientation(LinearLayout.HORIZONTAL);
-        streak.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout streakLeft = new LinearLayout(this);
-        streakLeft.setOrientation(LinearLayout.VERTICAL);
-        streakLeft.addView(label("КАПЛИ • СЕРИЯ"));
-        TextView drops = text(Store.streakOf(this) + " 💧", 30, TEXT, true);
-        streakLeft.addView(drops, margin(0, dp(4), 0, 0));
-        streak.addView(streakLeft);
-        View spacer = new View(this);
-        streak.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView dropIcon = text("💧", 34, TEXT, false);
-        streak.addView(dropIcon);
-        add(content, streak, 0, 0, 0, 14);
+        add(content, assistantCard(), 0, 0, 0, 12);
 
-        add(content, label("ДОМАШКА НА ЗАВТРА"), 2, 8, 0, 10);
+        LinearLayout capsRow = new LinearLayout(this);
+        capsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout capCard = statCard("КАПЛИ • СЕРИЯ", String.valueOf(Store.streakOf(this)), "подряд с дз 💧");
+        capsRow.addView(capCard, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout lesCard = statCard("УРОКОВ", String.valueOf(today.size()), "сегодня");
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp2.setMargins(dp(10), 0, 0, 0);
+        capsRow.addView(lesCard, lp2);
+        add(content, capsRow, 0, 0, 0, 16);
+
+        add(content, label("ДОМАШКА НА ЗАВТРА"), 2, 0, 0, 10);
         List<MesApi.Lesson> tomorrow = Store.dayLessons(this, todayDay() + 86400);
         if (tomorrow.isEmpty()) {
-            TextView none = text("Заданий нет — отдыхай 💧", 14, TEXT_DIM, false);
-            add(content, none, 4, 2, 0, 8);
+            add(content, text("ДЗ на завтра нет — отдыхай 🎉", 13, TEXT_DIM, false), 4, 2, 0, 8);
         } else {
             for (MesApi.Lesson l : tomorrow) {
-                add(content, hwRow(l), 0, 0, 0, 8);
+                add(content, homeworkPill(l, 1), 0, 0, 0, 8);
             }
         }
 
-        add(content, label("СЕГОДНЯ"), 2, 12, 0, 10);
-        for (MesApi.Lesson l : today) {
-            add(content, lessonRow(l), 0, 0, 0, 8);
-        }
+        add(content, label("СЕГОДНЯ"), 2, 14, 0, 10);
         if (today.isEmpty()) {
-            add(content, text("Уроков сегодня нет", 14, TEXT_DIM, false), 4, 2, 0, 8);
+            add(content, text("Уроков сегодня нет", 13, TEXT_DIM, false), 4, 2, 0, 8);
+        } else {
+            for (MesApi.Lesson l : today) {
+                add(content, lessonRow(l), 0, 0, 0, 8);
+            }
         }
         return scroll(content);
     }
 
-    private LinearLayout hwRow(MesApi.Lesson l) {
+    private LinearLayout statCard(String title, String value, String sub) {
+        LinearLayout c = card();
+        c.addView(label(title));
+        TextView v = text(value, 30, TEXT, true);
+        c.addView(v, margin(0, dp(6), 0, 0));
+        c.addView(text(sub, 12, TEXT_FAINT, false), margin(0, dp(2), 0, 0));
+        return c;
+    }
+
+    private LinearLayout assistantCard() {
+        LinearLayout a = card();
+        a.setOrientation(LinearLayout.HORIZONTAL);
+        a.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.addView(text("Ассистент", 16, TEXT, true));
+        txt.addView(text("спроси или поручь что угодно", 12, TEXT_FAINT, false), margin(0, dp(3), 0, 0));
+        a.addView(txt, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView arrow = text("↑", 20, TEXT_DIM, true);
+        a.addView(arrow);
+        return a;
+    }
+
+    private LinearLayout homeworkPill(MesApi.Lesson l, int daysLeft) {
         LinearLayout c = card();
         c.setOrientation(LinearLayout.HORIZONTAL);
         c.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        TextView subj = text(l.subject, 15, TEXT, true);
-        left.addView(subj);
-        TextView hw = text(l.homework, 12, TEXT_DIM, false);
-        hw.setMaxLines(2);
-        left.addView(hw, margin(0, dp(3), 0, 0));
-        c.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView due = text("завтра", 11, GREEN, true);
-        c.addView(due);
+        ((GradientDrawable) c.getBackground()).setCornerRadius(dp(999));
+        c.setPadding(dp(20), dp(13), dp(14), dp(13));
+        TextView subj = text(shorten(l.subject), 16, TEXT, true);
+        c.addView(subj, new LinearLayout.LayoutParams(0, -2, 1f));
+        c.addView(text(daysLeft + " дн", 13, TEXT_DIM, false));
         return c;
+    }
+
+    private String shorten(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        if (s.length() <= 6) return s;
+        return s.split(" ")[0].substring(0, 6);
     }
 
     private LinearLayout lessonRow(MesApi.Lesson l) {
