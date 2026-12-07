@@ -25,7 +25,7 @@ Android-приложение школьного дневника (оценки, 
 Нужны JDK 17, Android SDK (platform 34, build-tools 34.0.0), Gradle 8.9.
 
 ```bash
-sdk.dir пропишите в local.properties (см. пример в репозитории)
+в local.properties пропишите: sdk.dir=/путь/к/android-sdk
 gradle assembleDebug          # отладочный APK
 gradle assembleRelease        # релизный (подписывается debug-ключом, если не задан свой)
 ```
